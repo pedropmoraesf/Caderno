@@ -24,7 +24,7 @@ export const E = {
   aoHistorico: null,          // () => {}
 };
 
-let cPag, cVivo, gPag, gVivo, area, caixaTexto;
+let cPag, cVivo, cPrev, gPag, gVivo, gPrev, area, caixaTexto;
 let pedido = false;
 
 export function iniciar(elArea) {
@@ -33,6 +33,11 @@ export function iniciar(elArea) {
   cVivo = area.querySelector('#c-vivo');
   gPag = cPag.getContext('2d', { alpha: false });
   gVivo = cVivo.getContext('2d', { desynchronized: true }) || cVivo.getContext('2d');
+  // camada da previsão: o pedacinho do traço que a caneta ainda vai fazer (some a cada quadro)
+  cPrev = document.createElement('canvas'); cPrev.id = 'c-prev';
+  cPrev.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;touch-action:none';
+  area.insertBefore(cPrev, cVivo);
+  gPrev = cPrev.getContext('2d', { desynchronized: true }) || cPrev.getContext('2d');
   caixaTexto = area.querySelector('#caixa-texto');
   new ResizeObserver(redimensionar).observe(area);
   redimensionar();
@@ -43,7 +48,7 @@ function redimensionar() {
   const r = area.getBoundingClientRect();
   E.W = Math.max(1, r.width); E.H = Math.max(1, r.height);
   E.dpr = Math.min(3, window.devicePixelRatio || 1);
-  for (const c of [cPag, cVivo]) {
+  for (const c of [cPag, cVivo, cPrev]) {
     c.width = Math.round(E.W * E.dpr); c.height = Math.round(E.H * E.dpr);
     c.style.width = E.W + 'px'; c.style.height = E.H + 'px';
   }
@@ -265,6 +270,67 @@ function desenharTexto(g, x, destaque) {
 
 // camada viva: traço em andamento, laço, seleção, cursor da caneta, realce de busca
 let vivo = null, laco = null, cursor = null;
+// Traço ao vivo desenhado aos pedaços: só os segmentos novos, sem apagar e redesenhar o traço
+// inteiro a cada ponto (é o que mais pesa no atraso). Tintas translúcidas continuam inteiras.
+function desenharVivoPedaco() {
+  const v = vivo;
+  if (!v) return;
+  if (!T.incremental(v.tipo)) { desenharVivo(); return; }
+  const p = v.pts, n = p.length / 4;
+  if (n < 1) return;
+  const g = gVivo, c = T.CANETAS[v.tipo] || T.CANETAS.caneta;
+  transformarPagina(g, v.k);
+  g.save(); g.beginPath(); g.rect(0, 0, LARG, ALT); g.clip();
+  g.globalAlpha = v.alfa ?? c.alfa;
+  g.fillStyle = v.cor;
+  const t = { tipo: v.tipo, tam: v.tam };
+  let i0 = v.feito || 0;
+  if (i0 === 0) { const r = T.larguraPonto(t, p, 0) / 2; g.beginPath(); g.arc(p[0], p[1], r, 0, Math.PI * 2); g.fill(); i0 = 1; }
+  for (let i = i0; i < n; i++) {
+    const ax = p[i * 4 - 4], ay = p[i * 4 - 3], bx = p[i * 4], by = p[i * 4 + 1];
+    const ra = T.larguraPonto(t, p, i - 1) / 2, rb = T.larguraPonto(t, p, i) / 2;
+    let dx = bx - ax, dy = by - ay; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+    const nx = -dy, ny = dx;
+    g.beginPath();
+    g.moveTo(ax + nx * ra, ay + ny * ra); g.lineTo(bx + nx * rb, by + ny * rb);
+    g.lineTo(bx - nx * rb, by - ny * rb); g.lineTo(ax - nx * ra, ay - ny * ra); g.closePath();
+    g.moveTo(bx + rb, by); g.arc(bx, by, rb, 0, Math.PI * 2);
+    g.fill();
+  }
+  v.feito = n;
+  g.restore();
+}
+
+// previsão do traço (eventos previstos do navegador), limitada a alguns pixels
+function desenharPrevisao(e) {
+  const g = gPrev;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cPrev.width, cPrev.height);
+  const v = vivo;
+  if (!v || !e.getPredictedEvents || !T.incremental(v.tipo)) return;
+  const pr = e.getPredictedEvents();
+  if (!pr.length || v.pts.length < 4) return;
+  const n = v.pts.length;
+  let lx = v.pts[n - 4], ly = v.pts[n - 3];
+  const lim = 14 / E.cam.z;          // no máximo ~14 px de tela à frente
+  transformarPagina(g, v.k);
+  g.save(); g.beginPath(); g.rect(0, 0, LARG, ALT); g.clip();
+  const c = T.CANETAS[v.tipo] || T.CANETAS.caneta;
+  g.globalAlpha = (v.alfa ?? c.alfa) * 0.9;
+  g.strokeStyle = v.cor; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.lineWidth = T.larguraPonto({ tipo: v.tipo, tam: v.tam }, v.pts, n / 4 - 1);
+  g.beginPath(); g.moveTo(lx, ly);
+  let andou = 0;
+  for (const ev of pr) {
+    const d = paraDoc(ev.clientX, ev.clientY), x = d.x, y = d.y - v.k * PASSO;
+    const s = Math.hypot(x - lx, y - ly);
+    if (andou + s > lim) { const f = (lim - andou) / (s || 1); g.lineTo(lx + (x - lx) * f, ly + (y - ly) * f); break; }
+    andou += s; g.lineTo(x, y); lx = x; ly = y;
+  }
+  g.stroke();
+  g.restore();
+}
+function limparPrevisao() { gPrev.setTransform(1, 0, 0, 1, 0, 0); gPrev.clearRect(0, 0, cPrev.width, cPrev.height); }
+
 function desenharVivo() {
   const g = gVivo;
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -410,6 +476,8 @@ function ligarEntrada() {
   const alvo = cVivo;
   alvo.addEventListener('pointerdown', baixar);
   alvo.addEventListener('pointermove', mover);
+  // pointerrawupdate chega assim que a caneta manda o ponto (o pointermove espera o próximo quadro)
+  if ('onpointerrawupdate' in window) alvo.addEventListener('pointerrawupdate', moverBruto);
   alvo.addEventListener('pointerup', subir);
   alvo.addEventListener('pointercancel', subir);
   alvo.addEventListener('pointerleave', e => { if (e.pointerType === 'pen' && !vivo) { cursor = null; desenharVivo(); } });
@@ -574,9 +642,10 @@ function acaoBaixar(e) {
   }
   // caneta / marca-texto
   const cfgF = ferr === 'marcador' ? { tipo: 'marcador', cor: E.marcador.cor, tam: E.marcador.tam } : { ...E.caneta };
-  vivo = { k: pp.k, pts: [], t0: e.timeStamp, ts: Date.now(), ...cfgF, pid: e.pointerId };
+  vivo = { k: pp.k, pts: [], t0: e.timeStamp, ts: Date.now(), ...cfgF, pid: e.pointerId, feito: 0 };
   addPonto(e);
-  desenharVivo();
+  if (T.incremental(vivo.tipo)) { const v = vivo; vivo = null; desenharVivo(); vivo = v; desenharVivoPedaco(); }
+  else desenharVivo();
 }
 
 function addPonto(ev) {
@@ -590,10 +659,17 @@ function addPonto(ev) {
   p.push(x, y, pressao(ev), Math.max(0, ev.timeStamp - vivo.t0));
 }
 
+function moverBruto(e) {
+  if (!vivo || e.pointerId !== vivo.pid) return;
+  vivo.bruto = true;
+  for (const ev of pontos(e)) addPonto(ev);
+  desenharVivoPedaco();
+}
+
 function acaoMover(e) {
   if (vivo && e.pointerId === vivo.pid) {
-    for (const ev of pontos(e)) addPonto(ev);
-    desenharVivo();
+    if (!vivo.bruto) { for (const ev of pontos(e)) addPonto(ev); desenharVivoPedaco(); }
+    desenharPrevisao(e);
     return;
   }
   const d = paraDoc(e.clientX, e.clientY);
@@ -631,6 +707,7 @@ function acaoSubir(e) {
   if (vivo && e.pointerId === vivo.pid) {
     const v = vivo;
     vivo = null;
+    limparPrevisao();
     if (v.pts.length >= 4) {
       // o traço fica exatamente como foi escrito (sem simplificar nem trocar por forma)
       const t = T.criarTraco(v.tipo, v.cor, v.tam, v.pts, { ts: v.ts });
