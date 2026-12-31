@@ -11,7 +11,7 @@ export const E = {
   cam: { x: 0, y: 0, z: 1 },
   W: 1, H: 1, dpr: 1,
   ferr: 'caneta',
-  caneta: { tipo: 'tinteiro', cor: '#1b1b1f', tam: 1.2 },
+  caneta: { tipo: 'caneta', cor: '#1b1b1f', tam: 1.2 },
   marcador: { cor: '#ffe14d', tam: 1 },
   borracha: { modo: 'traco', tam: 2 },
   texto: { cor: '#1b1b1f', tam: 30 },
@@ -534,7 +534,7 @@ function iniciarInercia(vel) {
 }
 
 // ------------------------------------------------------------------ ações das ferramentas
-let arrasto = null, apagando = null, segurar = null;
+let arrasto = null, apagando = null;
 
 function pontos(e) {
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -574,9 +574,8 @@ function acaoBaixar(e) {
   }
   // caneta / marca-texto
   const cfgF = ferr === 'marcador' ? { tipo: 'marcador', cor: E.marcador.cor, tam: E.marcador.tam } : { ...E.caneta };
-  vivo = { k: pp.k, pts: [], t0: e.timeStamp, ...cfgF, pid: e.pointerId };
+  vivo = { k: pp.k, pts: [], t0: e.timeStamp, ts: Date.now(), ...cfgF, pid: e.pointerId };
   addPonto(e);
-  segurar = { t: performance.now(), x: pp.x, y: pp.y };
   desenharVivo();
 }
 
@@ -594,10 +593,6 @@ function addPonto(ev) {
 function acaoMover(e) {
   if (vivo && e.pointerId === vivo.pid) {
     for (const ev of pontos(e)) addPonto(ev);
-    const n = vivo.pts.length;
-    const lx = vivo.pts[n - 4], ly = vivo.pts[n - 3];
-    if (Math.hypot(lx - segurar.x, ly - segurar.y) > 3.5) segurar = { t: performance.now(), x: lx, y: ly };
-    else if (performance.now() - segurar.t > 600 && !segurar.feito && n > 24) { segurar.feito = true; tentarForma(); }
     desenharVivo();
     return;
   }
@@ -637,8 +632,8 @@ function acaoSubir(e) {
     const v = vivo;
     vivo = null;
     if (v.pts.length >= 4) {
-      const pts = v.forma ? v.pts : T.simplificar(v.pts, 0.18);
-      const t = T.criarTraco(v.tipo, v.cor, v.tam, pts);
+      // o traço fica exatamente como foi escrito (sem simplificar nem trocar por forma)
+      const t = T.criarTraco(v.tipo, v.cor, v.tam, v.pts, { ts: v.ts });
       const p = pagina(v.k);
       p.tracos.push(t);
       registrar({ tipo: 'add', pid: p.id, tracos: [{ t, i: p.tracos.length - 1 }] });
@@ -717,53 +712,6 @@ function apagarEm(k, x, y) {
     }
     if (mudouAlgo) pedirDesenho();
   }
-}
-
-// segurar a caneta parada no fim do traço transforma em forma (linha, círculo, retângulo, triângulo)
-function tentarForma() {
-  const p = vivo.pts, n = p.length / 4;
-  const xs = [], ys = [];
-  for (let i = 0; i < n; i++) { xs.push(p[i * 4]); ys.push(p[i * 4 + 1]); }
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const diag = Math.hypot(x1 - x0, y1 - y0);
-  if (diag < 20) return;
-  const ax = xs[0], ay = ys[0], bx = xs[n - 1], by = ys[n - 1];
-  const L = Math.hypot(bx - ax, by - ay);
-  let maxDev = 0;
-  for (let i = 0; i < n; i++) maxDev = Math.max(maxDev, Math.abs((xs[i] - ax) * (by - ay) - (ys[i] - ay) * (bx - ax)) / (L || 1));
-  const novo = [];
-  const pr = 0.55;
-  const add = (x, y) => novo.push(x, y, pr, novo.length);
-  if (L > diag * 0.7 && maxDev < L * 0.07) {
-    for (let i = 0; i <= 24; i++) add(ax + (bx - ax) * i / 24, ay + (by - ay) * i / 24);
-  } else if (L < diag * 0.3) {
-    // fechada: elipse x retângulo x triângulo
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
-    let eE = 0, eR = 0;
-    for (let i = 0; i < n; i++) {
-      const u = (xs[i] - cx) / (rx || 1), v = (ys[i] - cy) / (ry || 1);
-      eE += Math.abs(Math.hypot(u, v) - 1);
-      eR += Math.min(Math.abs(Math.abs(u) - 1), Math.abs(Math.abs(v) - 1));
-    }
-    eE /= n; eR /= n;
-    const cantos = T.simplificar(p.map((v, i) => i % 4 === 2 ? 0.5 : v), diag * 0.09);
-    const nc = cantos.length / 4;
-    if (nc === 4 || nc === 5 && eR > 0.12 && eE > 0.12) {
-      // triângulo
-      const c = [[cantos[0], cantos[1]], [cantos[4], cantos[5]], [cantos[8], cantos[9]]];
-      for (let s = 0; s < 3; s++) { const [qa, qb] = [c[s], c[(s + 1) % 3]]; for (let i = 0; i < 12; i++) add(qa[0] + (qb[0] - qa[0]) * i / 12, qa[1] + (qb[1] - qa[1]) * i / 12); }
-      add(c[0][0], c[0][1]);
-    } else if (eE <= eR) {
-      for (let i = 0; i <= 64; i++) { const a = i / 64 * Math.PI * 2; add(cx + rx * Math.cos(a), cy + ry * Math.sin(a)); }
-    } else {
-      const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-      for (let s = 0; s < 4; s++) { const [qa, qb] = [c[s], c[(s + 1) % 4]]; for (let i = 0; i < 12; i++) add(qa[0] + (qb[0] - qa[0]) * i / 12, qa[1] + (qb[1] - qa[1]) * i / 12); }
-      add(x0, y0);
-    }
-  } else return;
-  vivo.pts = novo;
-  vivo.forma = true;
-  vibrar('clique');
 }
 
 // ------------------------------------------------------------------ seleção

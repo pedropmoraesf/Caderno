@@ -8,6 +8,7 @@ import { CANETAS, criarTraco, desenharTraco } from './tinta.js';
 import { PAPEIS, CORES_PAPEL, LARG, ALT, desenharPapel } from './papel.js';
 import { $, $$, el, aviso, folha, gaveta, balao, menu, confirmar, perguntar, fecharTopo, temCamada, IC } from './ui.js';
 import * as Nat from './nativo.js';
+window.__R = R; window.__T = { criarTraco };
 
 const CORES = ['#1b1b1f', '#5f6368', '#ffffff', '#d93025', '#f57c00', '#f9ab00', '#188038', '#00a3a3',
   '#1a73e8', '#1e3a8a', '#7b1fa2', '#e91e63', '#795548', '#ff6f61', '#8bc34a', '#4fc3f7'];
@@ -520,7 +521,7 @@ function abrirConfig() {
     chave('Botão da S Pen apaga', 'Segure o botão lateral da caneta para usar a borracha.', 'botaoBorracha'),
     chave('Ler a escrita para a busca', 'Reconhece o que você escreve, no próprio aparelho.', 'reconhecer'),
     el('label', { class: 'opcao' }, el('span', {}, el('b', {}, 'Idioma da escrita'), el('small', { id: 'cfg-hwr' }, textoEstado())), idioma),
-    el('div', { class: 'dica' }, 'Gestos: dois dedos tocando = desfazer · três dedos = refazer · segure a caneta parada no fim de um traço para virar linha, círculo, retângulo ou triângulo.')));
+    el('div', { class: 'dica' }, 'Gestos: dois dedos tocando = desfazer · três dedos = refazer. O que você escreve fica exatamente como saiu da caneta.')));
 }
 
 function sobre() {

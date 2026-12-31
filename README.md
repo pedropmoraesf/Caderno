@@ -12,11 +12,14 @@ infinitas e busca pelo que foi escrito à mão (reconhecimento de escrita no pr�
 - **Ferramentas** no estilo do Samsung Notes: caneta-tinteiro, esferográfica, lápis, pincel, caligráfica e
   marca-texto; espessura, 16 cores + seletor de cor + cores recentes; borracha por traço ou por área
   (o botão da S Pen vira borracha); laço para mover, redimensionar, recolorir, duplicar, apagar ou converter
-  em texto; caixas de texto; correção de formas (segure no fim do traço: linha, elipse, retângulo, triângulo).
+  em texto; caixas de texto. A escrita fica **exatamente como saiu da caneta** (sem suavizar nem trocar por formas).
 - **Só a caneta desenha**: com rejeição de palma; dedos movem e dão zoom (pinça). Dois dedos = desfazer,
   três dedos = refazer.
 - **Busca na escrita à mão**: o texto manuscrito é reconhecido com o ML Kit Digital Ink Recognition
-  (modelo moderno, roda offline depois de baixado uma vez) e indexado; a busca ignora acentos e tolera erros.
+  (o mesmo tipo de reconhecimento do teclado de escrita do Google; roda offline depois de baixado uma vez) e
+  indexado; a busca ignora acentos e tolera erros. As linhas de escrita são separadas pela geometria e pela ordem
+  dos traços (a letra pode passar da pauta, subir ou descer), cada linha vai com o tempo real dos traços e o
+  texto da linha anterior como contexto.
 - **Vários cadernos** com capas coloridas; exportar página em PNG, compartilhar, exportar caderno em PDF.
 
 ## Estrutura
