@@ -19,11 +19,23 @@ export function iniciar(fnPagina) {
   ouvir('hwr-estado', (ok, d) => {
     estado = ok ? 'pronto' : 'erro';
     avisar();
-    if (ok) processar();
+    if (ok) { releituraGeral(); processar(); }
   });
   preparar();
   // o modelo pode terminar de baixar enquanto o app estava em segundo plano
-  setInterval(() => { if (estado !== 'pronto') { const e = N.hwrEstado(S.cfg().idioma); if (e === 'pronto') { estado = 'pronto'; avisar(); processar(); } } }, 5000);
+  setInterval(() => { if (estado !== 'pronto') { const e = N.hwrEstado(S.cfg().idioma); if (e === 'pronto') { estado = 'pronto'; avisar(); releituraGeral(); processar(); } } }, 5000);
+}
+
+// 1.1: a separação das linhas mudou; relê uma vez todas as páginas já escritas
+function releituraGeral() {
+  const c = S.cfg();
+  if ((c.hwrVersao || 1) >= 2 || !c.reconhecer) return;
+  for (const cad of S.carregarIndice().cadernos) {
+    const meta = S.lerMeta(cad.id);
+    if (meta) for (const pagId of meta.ordem) fila.set(cad.id + '/' + pagId, { cadId: cad.id, pagId });
+  }
+  c.hwrVersao = 2;
+  S.salvarIndice(true);
 }
 
 export function preparar() {
